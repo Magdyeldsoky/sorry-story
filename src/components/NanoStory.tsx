@@ -279,6 +279,11 @@ export default function NanoStory({
 
   const formRef = useRef<HTMLFormElement | null>(null);
 
+  // اختيار تاريخ البوست من أول الصفحة والانتقال لمكانه
+  const [selectedDate, setSelectedDate] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const postRefs = useRef<Record<string, HTMLElement | null>>({});
+
   const showSuccess = (text: string) => {
     setSuccessText(text);
     setTimeout(() => setSuccessText(""), 4000);
@@ -368,6 +373,55 @@ export default function NanoStory({
 
   const toggleSortOrder = () => {
     setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"));
+  };
+
+  // التواريخ الموجودة فعلاً على الصفحة (من غير أي تغيير في بيانات البوستات)
+  const availableDates = (() => {
+    const counts = new Map<string, number>();
+
+    memories.forEach((item) => {
+      const day = String(item.date || "").split("T")[0];
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        counts.set(day, (counts.get(day) || 0) + 1);
+      }
+    });
+
+    const days = [...counts.keys()];
+    days.sort((a, b) =>
+      sortOrder === "desc" ? b.localeCompare(a) : a.localeCompare(b)
+    );
+
+    return days.map((day) => ({ day, count: counts.get(day) || 0 }));
+  })();
+
+  // الانتقال لبوست التاريخ المختار من القائمة
+  const goToDate = (day: string) => {
+    setSelectedDate(day);
+    if (!day) return;
+
+    const target = sortedMemories.find(
+      (item) => String(item.date || "").split("T")[0] === day
+    );
+    if (!target) return;
+
+    const el = postRefs.current[target.id];
+    if (!el) return;
+
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedId(target.id);
+    window.setTimeout(() => setHighlightedId(null), 2600);
+  };
+
+  // الانتقال لفورم إضافة بوست جديد
+  const jumpToNewPostForm = () => {
+    const form = formRef.current;
+    if (!form) return;
+
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => {
+      const firstTextarea = form.querySelector("textarea");
+      firstTextarea?.focus({ preventScroll: true });
+    }, 500);
   };
 
   const postToSheet = async (payload: Record<string, unknown>) => {
@@ -550,6 +604,42 @@ export default function NanoStory({
 
       <div className="relative z-10 mx-auto w-full max-w-xl sm:max-w-2xl px-4 sm:px-6 py-8 sm:py-14 space-y-10 sm:space-y-14">
         
+        {/* اختيار التاريخ والانتقال للبوست + إضافة بوست جديد (أول الصفحة) */}
+        <motion.section
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8 }}
+          className="bg-card/90 backdrop-blur-xl border border-border/80 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-xl space-y-3 sm:space-y-4 text-right"
+        >
+          <div className="flex items-center gap-2 text-primary text-xs sm:text-sm font-bold">
+            <Calendar className="w-4 h-4" />
+            <span>روح لبوست بتاريخه</span>
+          </div>
+
+          <select
+            value={selectedDate}
+            onChange={(e) => goToDate(e.target.value)}
+            aria-label="اختار تاريخ البوست"
+            className="w-full rounded-xl bg-background border border-input px-3.5 py-2.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+          >
+            <option value="">اختار تاريخ من التواريخ الموجودة</option>
+            {availableDates.map(({ day, count }) => (
+              <option key={day} value={day}>
+                {day} — {count} بوست
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={jumpToNewPostForm}
+            className="w-full min-h-10 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs sm:text-sm shadow-md hover:opacity-95 transition-all cursor-pointer"
+          >
+            <span aria-hidden="true">＋</span>
+            <span>أضف بوست جديد</span>
+          </button>
+        </motion.section>
+
         {/* كارت الرسالة الأساسية */}
         <motion.section
           initial={{ opacity: 0, y: -20 }}
@@ -636,10 +726,17 @@ export default function NanoStory({
                   <motion.article
                     key={item.id}
                     layout
+                    ref={(el) => {
+                      postRefs.current[item.id] = el;
+                    }}
                     initial={{ opacity: 0, y: 15 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={`bg-card/90 backdrop-blur-md border rounded-2xl sm:rounded-3xl overflow-hidden shadow-md flex flex-col group transition-colors ${
-                      editingId === item.id ? "border-primary/60" : "border-border"
+                      highlightedId === item.id
+                        ? "border-primary ring-2 ring-primary/50 shadow-lg"
+                        : editingId === item.id
+                          ? "border-primary/60"
+                          : "border-border"
                     }`}
                   >
                     {imageSrc ? (
