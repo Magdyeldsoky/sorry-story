@@ -247,6 +247,21 @@ function CollapsibleGroup({
   );
 }
 
+const MONTH_NAMES = [
+  "يناير",
+  "فبراير",
+  "مارس",
+  "أبريل",
+  "مايو",
+  "يونيو",
+  "يوليو",
+  "أغسطس",
+  "سبتمبر",
+  "أكتوبر",
+  "نوفمبر",
+  "ديسمبر",
+];
+
 export default function NanoStory({
   firstParagraphs,
   remainingParagraphs,
@@ -279,10 +294,10 @@ export default function NanoStory({
 
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  // اختيار تاريخ البوست من أول الصفحة والانتقال لمكانه
-  const [selectedDate, setSelectedDate] = useState("");
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const postRefs = useRef<Record<string, HTMLElement | null>>({});
+  // فلترة البوستات بالتاريخ (يوم / شهر / سنة) من أول الصفحة
+  const [filterDay, setFilterDay] = useState("");
+  const [filterMonth, setFilterMonth] = useState("");
+  const [filterYear, setFilterYear] = useState("");
 
   const showSuccess = (text: string) => {
     setSuccessText(text);
@@ -375,41 +390,44 @@ export default function NanoStory({
     setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"));
   };
 
-  // التواريخ الموجودة فعلاً على الصفحة (من غير أي تغيير في بيانات البوستات)
-  const availableDates = (() => {
-    const counts = new Map<string, number>();
+  // قراءة يوم/شهر/سنة من تاريخ البوست (التواريخ غير المكتملة تُستبعد من الفلترة فقط)
+  const parsePostDate = (value: string) => {
+    const match = String(value || "").split("T")[0].match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    return {
+      year: match[1],
+      month: String(Number(match[2])),
+      day: String(Number(match[3])),
+    };
+  };
 
+  const filterActive = Boolean(filterDay || filterMonth || filterYear);
+
+  // كل جزء في الفلتر شغال لوحده، ولو أكتر من جزء اتحدد بيضيّق النتيجة
+  const filteredMemories = filterActive
+    ? sortedMemories.filter((item) => {
+        const parts = parsePostDate(item.date);
+        if (!parts) return false;
+        if (filterYear && parts.year !== filterYear) return false;
+        if (filterMonth && parts.month !== filterMonth) return false;
+        if (filterDay && parts.day !== filterDay) return false;
+        return true;
+      })
+    : sortedMemories;
+
+  const availableYears = (() => {
+    const years = new Set<string>();
     memories.forEach((item) => {
-      const day = String(item.date || "").split("T")[0];
-      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-        counts.set(day, (counts.get(day) || 0) + 1);
-      }
+      const parts = parsePostDate(item.date);
+      if (parts) years.add(parts.year);
     });
-
-    const days = [...counts.keys()];
-    days.sort((a, b) =>
-      sortOrder === "desc" ? b.localeCompare(a) : a.localeCompare(b)
-    );
-
-    return days.map((day) => ({ day, count: counts.get(day) || 0 }));
+    return [...years].sort((a, b) => b.localeCompare(a));
   })();
 
-  // الانتقال لبوست التاريخ المختار من القائمة
-  const goToDate = (day: string) => {
-    setSelectedDate(day);
-    if (!day) return;
-
-    const target = sortedMemories.find(
-      (item) => String(item.date || "").split("T")[0] === day
-    );
-    if (!target) return;
-
-    const el = postRefs.current[target.id];
-    if (!el) return;
-
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    setHighlightedId(target.id);
-    window.setTimeout(() => setHighlightedId(null), 2600);
+  const resetDateFilter = () => {
+    setFilterDay("");
+    setFilterMonth("");
+    setFilterYear("");
   };
 
   // الانتقال لفورم إضافة بوست جديد
@@ -604,7 +622,7 @@ export default function NanoStory({
 
       <div className="relative z-10 mx-auto w-full max-w-xl sm:max-w-2xl px-4 sm:px-6 py-8 sm:py-14 space-y-10 sm:space-y-14">
         
-        {/* اختيار التاريخ والانتقال للبوست + إضافة بوست جديد (أول الصفحة) */}
+        {/* البحث في البوستات بالتاريخ + إضافة بوست جديد (أول الصفحة) */}
         <motion.section
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -613,22 +631,82 @@ export default function NanoStory({
         >
           <div className="flex items-center gap-2 text-primary text-xs sm:text-sm font-bold">
             <Calendar className="w-4 h-4" />
-            <span>روح لبوست بتاريخه</span>
+            <span>دور على بوست بتاريخه</span>
           </div>
 
-          <select
-            value={selectedDate}
-            onChange={(e) => goToDate(e.target.value)}
-            aria-label="اختار تاريخ البوست"
-            className="w-full rounded-xl bg-background border border-input px-3.5 py-2.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
-          >
-            <option value="">اختار تاريخ من التواريخ الموجودة</option>
-            {availableDates.map(({ day, count }) => (
-              <option key={day} value={day}>
-                {day} — {count} بوست
-              </option>
-            ))}
-          </select>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="space-y-1 block">
+              <span className="block text-[10px] sm:text-[11px] font-medium text-muted-foreground">
+                اليوم
+              </span>
+              <select
+                value={filterDay}
+                onChange={(e) => setFilterDay(e.target.value)}
+                aria-label="فلترة باليوم"
+                className="w-full rounded-xl bg-background border border-input px-2 py-2.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              >
+                <option value="">الكل</option>
+                {Array.from({ length: 31 }, (_, index) => index + 1).map((day) => (
+                  <option key={day} value={String(day)}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1 block">
+              <span className="block text-[10px] sm:text-[11px] font-medium text-muted-foreground">
+                الشهر
+              </span>
+              <select
+                value={filterMonth}
+                onChange={(e) => setFilterMonth(e.target.value)}
+                aria-label="فلترة بالشهر"
+                className="w-full rounded-xl bg-background border border-input px-2 py-2.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              >
+                <option value="">الكل</option>
+                {MONTH_NAMES.map((month, index) => (
+                  <option key={month} value={String(index + 1)}>
+                    {month}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1 block">
+              <span className="block text-[10px] sm:text-[11px] font-medium text-muted-foreground">
+                السنة
+              </span>
+              <select
+                value={filterYear}
+                onChange={(e) => setFilterYear(e.target.value)}
+                aria-label="فلترة بالسنة"
+                className="w-full rounded-xl bg-background border border-input px-2 py-2.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              >
+                <option value="">الكل</option>
+                {availableYears.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {filterActive && (
+            <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+              <span className="font-bold text-primary">
+                {filteredMemories.length} بوست مطابق
+              </span>
+              <button
+                type="button"
+                onClick={resetDateFilter}
+                className="text-destructive font-semibold hover:underline cursor-pointer"
+              >
+                رجّع كل البوستات
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -706,16 +784,18 @@ export default function NanoStory({
             <div className="flex justify-center py-6">
               <Loader2 className="w-6 h-6 text-primary animate-spin" />
             </div>
-          ) : sortedMemories.length === 0 ? (
+          ) : filteredMemories.length === 0 ? (
             <div className="flex flex-col items-center gap-2.5 py-10 text-center text-muted-foreground border-2 border-dashed border-border rounded-2xl sm:rounded-3xl bg-card/40 px-4">
               <ImagePlus className="w-7 h-7 text-primary/70" />
               <p className="text-xs sm:text-sm">
-                لسه مفيش بوستات أو ذكريات، ابدأ بأول ذكرى من الفورم أدناه
+                {filterActive
+                  ? "مفيش بوست بالتاريخ ده، جرّب تاريخ تاني أو ارجع كل البوستات"
+                  : "لسه مفيش بوستات أو ذكريات، ابدأ بأول ذكرى من الفورم أدناه"}
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-6">
-              {sortedMemories.map((item) => {
+              {filteredMemories.map((item) => {
                 const isConfirming = confirmDeleteId === item.id;
                 const isDeleting = deletingId === item.id;
 
@@ -726,17 +806,10 @@ export default function NanoStory({
                   <motion.article
                     key={item.id}
                     layout
-                    ref={(el) => {
-                      postRefs.current[item.id] = el;
-                    }}
                     initial={{ opacity: 0, y: 15 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={`bg-card/90 backdrop-blur-md border rounded-2xl sm:rounded-3xl overflow-hidden shadow-md flex flex-col group transition-colors ${
-                      highlightedId === item.id
-                        ? "border-primary ring-2 ring-primary/50 shadow-lg"
-                        : editingId === item.id
-                          ? "border-primary/60"
-                          : "border-border"
+                      editingId === item.id ? "border-primary/60" : "border-border"
                     }`}
                   >
                     {imageSrc ? (
