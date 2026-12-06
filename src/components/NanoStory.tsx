@@ -299,6 +299,11 @@ export default function NanoStory({
   const [filterMonth, setFilterMonth] = useState("");
   const [filterYear, setFilterYear] = useState("");
 
+  // انتقال سريع لتاريخ موجود من قائمة
+  const [selectedDate, setSelectedDate] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const postRefs = useRef<Record<string, HTMLElement | null>>({});
+
   const showSuccess = (text: string) => {
     setSuccessText(text);
     setTimeout(() => setSuccessText(""), 4000);
@@ -428,6 +433,52 @@ export default function NanoStory({
     setFilterDay("");
     setFilterMonth("");
     setFilterYear("");
+  };
+
+  // قائمة التواريخ الموجودة على الصفحة (الأحدث أولاً) للانتقال السريع
+  const availableDates = (() => {
+    const counts = new Map<string, number>();
+
+    memories.forEach((item) => {
+      const parts = parsePostDate(item.date);
+      if (parts) {
+        const day = `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+        counts.set(day, (counts.get(day) || 0) + 1);
+      }
+    });
+
+    return [...counts.keys()]
+      .sort((a, b) => b.localeCompare(a))
+      .map((day) => ({ day, count: counts.get(day) || 0 }));
+  })();
+
+  // الانتقال السريع لبوست تاريخ معيّن (مع إلغاء أي فلتر شغال عشان البوست يظهر)
+  const jumpToDate = (day: string) => {
+    setSelectedDate(day);
+    if (!day) return;
+
+    const needsReset = Boolean(filterDay || filterMonth || filterYear);
+    if (needsReset) resetDateFilter();
+
+    window.setTimeout(
+      () => {
+        const target = memories.find(
+          (item) => String(item.date || "").split("T")[0] === day
+        );
+        if (!target) return;
+
+        const el = postRefs.current[target.id];
+        if (!el) return;
+
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        setHighlightedId(target.id);
+        window.setTimeout(() => {
+          setHighlightedId(null);
+          setSelectedDate("");
+        }, 2600);
+      },
+      needsReset ? 400 : 60
+    );
   };
 
   // الانتقال لفورم إضافة بوست جديد
@@ -629,12 +680,42 @@ export default function NanoStory({
           transition={{ duration: 0.8 }}
           className="bg-card/90 backdrop-blur-xl border border-border/80 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-xl space-y-3 sm:space-y-4 text-right"
         >
-          <div className="flex items-center gap-2 text-primary text-xs sm:text-sm font-bold">
-            <Calendar className="w-4 h-4" />
-            <span>دور على بوست بتاريخه</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-primary text-xs sm:text-sm font-bold">
+              <Calendar className="w-4 h-4" />
+              <span>دور على بوست بتاريخه</span>
+            </div>
+            <span className="shrink-0 rounded-full bg-primary/10 border border-primary/20 px-3 py-1 text-[11px] sm:text-xs font-bold text-primary">
+              إجمالي البوستات: {sortedMemories.length}
+            </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          {/* 1) انتقال سريع لتاريخ موجود */}
+          <div className="space-y-1">
+            <span className="block text-[10px] sm:text-[11px] font-medium text-muted-foreground">
+              انتقال سريع لتاريخ موجود
+            </span>
+            <select
+              value={selectedDate}
+              onChange={(e) => jumpToDate(e.target.value)}
+              aria-label="انتقال سريع لتاريخ"
+              className="w-full rounded-xl bg-background border border-input px-3 py-2.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+            >
+              <option value="">اختار تاريخ وروح للبوست على طول</option>
+              {availableDates.map(({ day, count }) => (
+                <option key={day} value={day}>
+                  {day} — {count} بوست
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="border-t border-border/60 pt-3 space-y-2">
+            <span className="block text-[10px] sm:text-[11px] font-medium text-muted-foreground">
+              أو دوّر بالتاريخ
+            </span>
+
+            <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1 block">
               <span className="block text-[10px] sm:text-[11px] font-medium text-muted-foreground">
                 اليوم
@@ -691,22 +772,23 @@ export default function NanoStory({
                 ))}
               </select>
             </label>
-          </div>
+            </div>
 
-          {filterActive && (
             <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
               <span className="font-bold text-primary">
-                {filteredMemories.length} بوست مطابق
+                مطابق للفلتر: {filteredMemories.length} بوست
               </span>
-              <button
-                type="button"
-                onClick={resetDateFilter}
-                className="text-destructive font-semibold hover:underline cursor-pointer"
-              >
-                رجّع كل البوستات
-              </button>
+              {filterActive && (
+                <button
+                  type="button"
+                  onClick={resetDateFilter}
+                  className="text-destructive font-semibold hover:underline cursor-pointer"
+                >
+                  رجّع كل البوستات
+                </button>
+              )}
             </div>
-          )}
+          </div>
 
           <button
             type="button"
@@ -806,10 +888,17 @@ export default function NanoStory({
                   <motion.article
                     key={item.id}
                     layout
+                    ref={(el) => {
+                      postRefs.current[item.id] = el;
+                    }}
                     initial={{ opacity: 0, y: 15 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={`bg-card/90 backdrop-blur-md border rounded-2xl sm:rounded-3xl overflow-hidden shadow-md flex flex-col group transition-colors ${
-                      editingId === item.id ? "border-primary/60" : "border-border"
+                      highlightedId === item.id
+                        ? "border-primary ring-2 ring-primary/50 shadow-lg"
+                        : editingId === item.id
+                          ? "border-primary/60"
+                          : "border-border"
                     }`}
                   >
                     {imageSrc ? (
