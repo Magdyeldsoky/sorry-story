@@ -1,14 +1,7 @@
 import { NextResponse } from "next/server";
 
-
-const TOKEN = process.env.GITHUB_TOKEN || "";
-const REPO = process.env.POSTS_REPO || "";
-const PATH = process.env.POSTS_PATH || "data/posts.json";
-const API = `https://api.github.com/repos/${REPO}/contents/${PATH}`;
-const HEADERS = {
-  Authorization: `Bearer ${TOKEN}`,
-  Accept: "application/vnd.github+json",
-};
+const URL_BASE = process.env.DATA_SCRIPT_URL || "";
+const KEY = process.env.DATA_SCRIPT_KEY || "";
 
 type Post = {
   id: string;
@@ -19,42 +12,38 @@ type Post = {
   createdAt: number;
 };
 
-function clean(value: unknown, max: number) {
-  return String(value == null ? "" : value).slice(0, max);
-}
-
-async function readPosts(): Promise<{ posts: Post[]; sha?: string }> {
-  const res = await fetch(API, { headers: HEADERS, cache: "no-store" });
-  if (res.status === 404) return { posts: [] };
-  if (!res.ok) throw new Error("read " + res.status);
-  const json = await res.json();
-  const text = Buffer.from(json.content || "", "base64").toString("utf8");
-  try {
-    const parsed = JSON.parse(text || "[]");
-    return { posts: Array.isArray(parsed) ? parsed : [], sha: json.sha };
-  } catch {
-    return { posts: [], sha: json.sha };
-  }
-}
-
-async function writePosts(posts: Post[], sha?: string) {
-  const body: Record<string, unknown> = {
-    message: "post",
-    content: Buffer.from(JSON.stringify(posts, null, 1), "utf8").toString("base64"),
-  };
-  if (sha) body.sha = sha;
-  const res = await fetch(API, {
-    method: "PUT",
-    headers: { ...HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+async function callScript(payload: Record<string, unknown>) {
+  const res = await fetch(URL_BASE, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ site: "data", key: KEY, ...payload }),
+    redirect: "follow",
+    cache: "no-store",
   });
-  if (!res.ok) throw new Error("write " + res.status);
+  const text = await res.text();
+  return JSON.parse(text);
+}
+
+async function listPosts(): Promise<Post[]> {
+  const res = await fetch(
+    `${URL_BASE}?site=data&key=${encodeURIComponent(KEY)}&act=posts.list`,
+    { cache: "no-store", redirect: "follow" }
+  );
+  const data = await res.json();
+  const list = Array.isArray(data?.posts) ? data.posts : [];
+  return list.map((p: any) => ({
+    id: String(p.id || ""),
+    image: String(p.image || ""),
+    captionMagdy: String(p.captionMagdy || ""),
+    captionMena: String(p.captionMena || ""),
+    date: String(p.date || ""),
+    createdAt: Number(p.createdAt) || 0,
+  }));
 }
 
 export async function GET() {
   try {
-    const { posts } = await readPosts();
-    return NextResponse.json(posts);
+    return NextResponse.json(await listPosts());
   } catch {
     return NextResponse.json([]);
   }
@@ -63,32 +52,36 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const action = clean(body?.action, 20) || "create";
-    const id = clean(body?.id, 40);
-    const { posts, sha } = await readPosts();
+    const action = String(body?.action || "create");
+    const id = String(body?.id || "").slice(0, 40);
 
-    let next: Post[];
     if (action === "delete") {
-      next = posts.filter((p) => String(p.id) !== id);
-    } else {
-      const entry: Post = {
-        id: id || String(Date.now()),
-        image: clean(body?.image, 300000),
-        captionMagdy: clean(body?.captionMagdy, 2000),
-        captionMena: clean(body?.captionMena, 2000),
-        date: clean(body?.date, 40),
-        createdAt: Number(body?.createdAt) || Date.now(),
-      };
-      const index = posts.findIndex((p) => String(p.id) === entry.id);
-      if (action === "update" && index >= 0) {
-        next = posts.map((p) => (String(p.id) === entry.id ? entry : p));
-      } else {
-        next = [...posts, entry];
-      }
+      const result = await callScript({ act: "posts.delete", id });
+      return NextResponse.json(result);
     }
 
-    await writePosts(next, sha);
-    return NextResponse.json({ ok: true, posts: next });
+    if (action === "update") {
+      const result = await callScript({
+        act: "posts.update",
+        id,
+        image: String(body?.image || "").slice(0, 300000),
+        captionMagdy: String(body?.captionMagdy || "").slice(0, 2000),
+        captionMena: String(body?.captionMena || "").slice(0, 2000),
+        date: String(body?.date || "").slice(0, 40),
+      });
+      return NextResponse.json(result);
+    }
+
+    const result = await callScript({
+      act: "posts.add",
+      id: id || String(Date.now()),
+      image: String(body?.image || "").slice(0, 300000),
+      captionMagdy: String(body?.captionMagdy || "").slice(0, 2000),
+      captionMena: String(body?.captionMena || "").slice(0, 2000),
+      date: String(body?.date || "").slice(0, 40),
+      createdAt: Number(body?.createdAt) || Date.now(),
+    });
+    return NextResponse.json(result);
   } catch {
     return NextResponse.json({ ok: false, error: "server" }, { status: 500 });
   }
