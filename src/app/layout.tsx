@@ -28,8 +28,8 @@ const spaceMono = Space_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "صاحبة النصيب ومجدي • ذكرى خطوبتنا",
-  description: "موقع توثيق حبنا وذكرى خطوبتنا",
+  title: "فارغ لحين ملأه بالبيانات",
+  description: "صفحة خاصة",
 };
 
 export default function RootLayout({
