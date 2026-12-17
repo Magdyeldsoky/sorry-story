@@ -311,7 +311,7 @@ export default function NanoStory({
 
   const fetchMemories = async () => {
     try {
-      const resUrl = `/api/memories?t=${Date.now()}`;
+      const resUrl = `/api/posts?t=${Date.now()}`;
       const fetchedRes = await fetch(resUrl, { cache: "no-store" });
       const data = await fetchedRes.json();
 
@@ -494,18 +494,21 @@ export default function NanoStory({
   };
 
   const postToSheet = async (payload: Record<string, unknown>) => {
-    const sheetApiUrl = process.env.NEXT_PUBLIC_SHEET_API_URL || "";
-
-    if (!sheetApiUrl) {
-      throw new Error("Google Sheets API URL is missing");
-    }
-
-    await fetch(sheetApiUrl, {
+    const res = await fetch("/api/posts", {
       method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      cache: "no-store",
     });
+
+    let data: any = null;
+    try {
+      data = await res.json();
+    } catch {}
+
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `save failed (${res.status})`);
+    }
   };
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
